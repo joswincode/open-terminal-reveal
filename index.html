@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Open Terminal S1 — OT-S1-6375 | Builder Reveal</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg-top: #0d1b38;
+      --bg-bot: #05070d;
+      --panel: rgba(10, 14, 24, 0.92);
+      --border: rgba(56, 189, 248, 0.35);
+      --cyan: #38bdf8;
+      --blue: #2563eb;
+      --green: #4ade80;
+      --text: #e6edf3;
+      --muted: #8b949e;
+    }
+
+    body {
+      background: radial-gradient(circle at 50% 15%, var(--bg-top) 0%, var(--bg-bot) 68%);
+      color: var(--text);
+      font-family: 'Cascadia Code', 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px 14px;
+      overflow-x: hidden;
+    }
+
+    /* Terminal Window */
+    #terminal {
+      width: min(820px, 100%);
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 24px 70px rgba(0, 0, 0, 0.78), 0 0 45px rgba(37, 99, 235, 0.18);
+      overflow: hidden;
+      transition: opacity 0.55s ease, transform 0.55s ease;
+    }
+    .term-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 16px;
+      background: rgba(255, 255, 255, 0.04);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 0.78rem;
+      color: var(--muted);
+      gap: 10px;
+    }
+    .dots { display: flex; gap: 7px; flex-shrink: 0; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; }
+    .r { background: #ff5f56; } .y { background: #ffbd2e; } .g { background: #27c93f; }
+    .term-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .skip-btn {
+      background: none;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: var(--muted);
+      font-family: inherit;
+      font-size: 0.72rem;
+      padding: 3px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .skip-btn:hover { color: #fff; border-color: var(--cyan); }
+
+    #output {
+      padding: 22px 24px;
+      min-height: 310px;
+      font-size: clamp(0.82rem, 1.8vw, 0.98rem);
+      line-height: 1.72;
+      word-break: break-word;
+    }
+    .prompt { color: var(--cyan); font-weight: 700; }
+    .tag { color: #60a5fa; font-weight: 700; }
+    .ok { color: var(--green); font-weight: 700; }
+    .accent { color: #f8fafc; font-weight: 700; }
+    .dim { color: var(--muted); }
+    .cursor {
+      display: inline-block;
+      width: 9px;
+      height: 1.05em;
+      background: var(--cyan);
+      vertical-align: text-bottom;
+      animation: blink 0.8s infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    /* Reveal Stage */
+    #reveal {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      width: min(940px, 100%);
+      opacity: 0;
+      transform: scale(0.95);
+      transition: opacity 0.65s ease, transform 0.65s ease;
+    }
+    #reveal.show { opacity: 1; transform: scale(1); }
+
+    .card-frame {
+      position: relative;
+      display: flex;
+      justify-content: center;
+      width: 100%;
+    }
+    .card-media {
+      max-width: 100%;
+      max-height: 82vh;
+      border-radius: 16px;
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.85), 0 0 60px rgba(37, 99, 235, 0.3);
+      object-fit: contain;
+      display: none;
+      transition: max-height 0.6s ease;
+    }
+
+    /* Post-Play Options (Hidden while GIF plays solo) */
+    .post-play {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      width: 100%;
+      max-height: 0;
+      opacity: 0;
+      overflow: hidden;
+      margin-top: 0;
+      transform: translateY(16px);
+      pointer-events: none;
+      transition: opacity 0.65s ease, transform 0.65s ease, max-height 0.65s ease, margin-top 0.65s ease;
+    }
+
+    #reveal.controls-visible .card-media {
+      max-height: 62vh;
+    }
+    #reveal.controls-visible .post-play {
+      max-height: 360px;
+      opacity: 1;
+      margin-top: 18px;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .status-pill {
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(15, 23, 42, 0.88);
+      border: 1px solid rgba(56, 189, 248, 0.45);
+      font-size: clamp(0.7rem, 1.6vw, 0.82rem);
+      color: #7dd3fc;
+      letter-spacing: 0.05em;
+      text-align: center;
+      cursor: pointer;
+    }
+
+    /* Action Bar */
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+    }
+    .btn {
+      font-family: inherit;
+      font-size: 0.84rem;
+      font-weight: 700;
+      padding: 11px 18px;
+      border-radius: 10px;
+      cursor: pointer;
+      border: 1px solid transparent;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--blue), var(--cyan));
+      color: #fff;
+      box-shadow: 0 8px 25px rgba(37, 99, 235, 0.4);
+    }
+    .btn-primary:hover { box-shadow: 0 10px 30px rgba(56, 189, 248, 0.55); }
+    .btn-ghost {
+      background: rgba(15, 23, 42, 0.85);
+      color: var(--text);
+      border-color: rgba(148, 163, 184, 0.28);
+    }
+    .btn-ghost:hover { border-color: var(--cyan); color: #fff; }
+
+    .footer-note {
+      font-size: 0.74rem;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.5;
+    }
+    .footer-note a { color: #7dd3fc; text-decoration: none; }
+    .footer-note a:hover { text-decoration: underline; }
+
+    /* Clean Recording Mode */
+    body.clean-mode .post-play { display: none !important; }
+    body.clean-mode .card-media { max-height: 84vh !important; }
+
+    /* Try Yours Modal */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 15, 0.82);
+      backdrop-filter: blur(8px);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal {
+      width: min(460px, 100%);
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 25px 70px rgba(0, 0, 0, 0.85);
+    }
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .modal h3 { font-size: 1.05rem; color: #f8fafc; }
+    .close-x {
+      background: none;
+      border: none;
+      color: var(--muted);
+      font-size: 1.4rem;
+      cursor: pointer;
+      line-height: 1;
+    }
+    .close-x:hover { color: #fff; }
+    .modal-sub {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin-bottom: 18px;
+      line-height: 1.45;
+    }
+    .modal-sub a { color: var(--cyan); }
+
+    .field { margin-bottom: 13px; }
+    .field label {
+      display: block;
+      font-size: 0.75rem;
+      color: #94a3b8;
+      margin-bottom: 5px;
+    }
+    .field input[type="text"],
+    .field select {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 9px;
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      background: rgba(15, 23, 42, 0.9);
+      color: #fff;
+      font-family: inherit;
+      font-size: 0.85rem;
+      outline: none;
+    }
+    .field input:focus, .field select:focus { border-color: var(--cyan); }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+    .file-drop {
+      display: block;
+      width: 100%;
+      padding: 14px;
+      text-align: center;
+      border: 1.5px dashed rgba(56, 189, 248, 0.45);
+      border-radius: 10px;
+      background: rgba(37, 99, 235, 0.08);
+      color: #7dd3fc;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+    .file-drop:hover { background: rgba(37, 99, 235, 0.16); }
+    #customFile { display: none; }
+
+    .privacy-note {
+      font-size: 0.7rem;
+      color: var(--muted);
+      text-align: center;
+      margin: 10px 0 14px;
+    }
+    .modal-submit { width: 100%; justify-content: center; padding: 12px; font-size: 0.9rem; }
+
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: #0f172a;
+      border: 1px solid var(--green);
+      color: var(--green);
+      padding: 9px 16px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.25s ease;
+      z-index: 90;
+    }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+
+  <!-- 1. Terminal Window -->
+  <div id="terminal">
+    <div class="term-bar">
+      <div class="dots"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span></div>
+      <span class="term-title" id="termTitle">joswin@mumbai-node — open-terminal-s1</span>
+      <button class="skip-btn" id="skipBtn">Skip →</button>
+    </div>
+    <div id="output"></div>
+  </div>
+
+  <!-- 2. ID Card Showcase (Only card first -> then options fade in after GIF plays) -->
+  <div id="reveal">
+    <div class="card-frame">
+      <img id="cardImg" class="card-media" alt="Open Terminal Season 1 Animated ID Card" />
+      <video id="cardVideo" class="card-media" autoplay muted playsinline></video>
+    </div>
+
+    <!-- 3. Options (Appear after GIF/video finishes playing) -->
+    <div class="post-play" id="postPlay">
+      <div class="status-pill" id="statusPill">
+        ● ACCESS GRANTED &nbsp;|&nbsp; OT-S1-6375 &nbsp;|&nbsp; TEAM TENSORGRID &nbsp;|&nbsp; MUMBAI
+      </div>
+
+      <div class="actions">
+        <button class="btn btn-primary" id="openModalBtn">⚡ Try With Your Own ID Card</button>
+        <button class="btn btn-ghost" id="replayBtn">↻ Replay</button>
+        <button class="btn btn-ghost" id="cleanModeBtn">🎬 Clean Record Mode</button>
+        <button class="btn btn-ghost" id="resetDefaultBtn" style="display:none;">← View Joswin's Card</button>
+      </div>
+
+      <div class="footer-note">
+        Don't have your official Open Terminal ID Card yet?
+        <a href="https://openterminal.eleccio.in/id-card" target="_blank" rel="noopener">Create yours at openterminal.eleccio.in →</a><br />
+        Built by <b>Joswin Eugine Dsouza</b> (OT-S1-6375 · Team TensorGrid) · Press <b>R</b> to replay · Press <b>H</b> to toggle clean mode
+      </div>
+    </div>
+  </div>
+
+  <!-- Try Yours Modal -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <h3>Boot Your Own Open Terminal Card</h3>
+        <button class="close-x" id="closeModalBtn">&times;</button>
+      </div>
+      <p class="modal-sub">
+        Download your official GIF from <a href="https://openterminal.eleccio.in/id-card" target="_blank" rel="noopener">openterminal.eleccio.in/id-card</a>, drop it below, and screen-record your custom terminal reveal.
+      </p>
+
+      <form id="customForm">
+        <div class="field">
+          <label for="cName">Your Full Name</label>
+          <input type="text" id="cName" placeholder="e.g. Aarav Sharma" required />
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="cPass">Pass ID</label>
+            <input type="text" id="cPass" placeholder="e.g. OT-S1-1234" required />
+          </div>
+          <div class="field">
+            <label for="cCity">City</label>
+            <select id="cCity">
+              <option value="Mumbai">Mumbai</option>
+              <option value="Noida">Noida</option>
+              <option value="Hyderabad">Hyderabad</option>
+              <option value="Bengaluru">Bengaluru</option>
+              <option value="Gurugram">Gurugram</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="cTeam">Team Name (Optional)</label>
+          <input type="text" id="cTeam" placeholder="e.g. NeuralNinjas (or leave blank)" />
+        </div>
+
+        <div class="field">
+          <label>Your Official ID Card GIF / Video</label>
+          <label class="file-drop" for="customFile" id="fileLabel">
+            📁 Click to upload your Open Terminal ID Card (.gif / .mp4 / .png)
+          </label>
+          <input type="file" id="customFile" accept="image/*,video/*" required />
+        </div>
+
+        <p class="privacy-note">🔒 Runs 100% locally in your browser. Your photo &amp; details are never uploaded anywhere.</p>
+        <button type="submit" class="btn btn-primary modal-submit">$ ./boot-my-card.sh →</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Clean Recording Mode ON</div>
+
+  <script>
+    // How long (in ms) ONLY the GIF plays before options fade in (adjust if your GIF is longer/shorter)
+    const GIF_PLAY_DURATION_MS = 8000;
+
+    // Your default card configuration (same folder as index.html)
+    const DEFAULT_PROFILE = {
+      name: "Joswin Eugine Dsouza",
+      passId: "OT-S1-6375",
+      city: "Mumbai",
+      team: "TensorGrid",
+      mediaSrc: "id-card.gif.gif",
+      fallbacks: ["./id-card.gif.gif", "./id-card.gif.png", "./id-card.gif.jpg"],
+      mimeType: "image/gif",
+      isCustom: false
+    };
+
+    let activeProfile = { ...DEFAULT_PROFILE };
+    let runId = 0;
+    let controlsTimer = null;
+
+    const terminal = document.getElementById("terminal");
+    const termTitle = document.getElementById("termTitle");
+    const output = document.getElementById("output");
+    const reveal = document.getElementById("reveal");
+    const statusPill = document.getElementById("statusPill");
+    const cardImg = document.getElementById("cardImg");
+    const cardVideo = document.getElementById("cardVideo");
+    const skipBtn = document.getElementById("skipBtn");
+    const replayBtn = document.getElementById("replayBtn");
+    const openModalBtn = document.getElementById("openModalBtn");
+    const closeModalBtn = document.getElementById("closeModalBtn");
+    const modalBackdrop = document.getElementById("modalBackdrop");
+    const customForm = document.getElementById("customForm");
+    const customFile = document.getElementById("customFile");
+    const fileLabel = document.getElementById("fileLabel");
+    const cleanModeBtn = document.getElementById("cleanModeBtn");
+    const resetDefaultBtn = document.getElementById("resetDefaultBtn");
+    const toast = document.getElementById("toast");
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add("show");
+      setTimeout(() => toast.classList.remove("show"), 2600);
+    }
+
+    function getHandle(name) {
+      const clean = name.trim().toLowerCase().split(/\s+/)[0].replace(/[^a-z0-9]/g, "");
+      return clean || "builder";
+    }
+
+    function isVideoSource(src, mimeType = "") {
+      if (mimeType && mimeType.startsWith("video/")) return true;
+      return /\.(mp4|webm|ogg|mov)(\?.*)?$/i.test(src);
+    }
+
+    function loadImageWithFallback(imgEl, primarySrc, fallbacks = []) {
+      const candidates = [primarySrc, ...fallbacks];
+      let idx = 0;
+
+      imgEl.onerror = () => {
+        idx++;
+        if (idx < candidates.length) {
+          imgEl.src = candidates[idx];
+        } else {
+          imgEl.onerror = null;
+        }
+      };
+
+      // Reset src first so the GIF restarts cleanly from frame 1
+      imgEl.removeAttribute("src");
+      imgEl.src = candidates[0];
+    }
+
+    function revealOptions() {
+      if (!document.body.classList.contains("clean-mode")) {
+        reveal.classList.add("controls-visible");
+      }
+    }
+
+    function showCardStage(profile, showOptionsImmediately = false) {
+      clearTimeout(controlsTimer);
+      terminal.style.display = "none";
+
+      // Reset options to hidden so ONLY the ID card is visible first
+      reveal.classList.remove("controls-visible");
+
+      const teamPart = profile.team ? `  |  TEAM ${profile.team.toUpperCase()}` : "";
+      statusPill.textContent = `● ACCESS GRANTED  |  ${profile.passId.toUpperCase()}${teamPart}  |  ${profile.city.toUpperCase()}`;
+      resetDefaultBtn.style.display = profile.isCustom ? "inline-flex" : "none";
+
+      if (isVideoSource(profile.mediaSrc, profile.mimeType)) {
+        cardImg.style.display = "none";
+        cardImg.removeAttribute("src");
+
+        cardVideo.loop = false;
+        cardVideo.onended = () => {
+          revealOptions();
+          cardVideo.loop = true;
+          cardVideo.play().catch(() => {});
+        };
+        cardVideo.src = profile.mediaSrc;
+        cardVideo.style.display = "block";
+        cardVideo.currentTime = 0;
+        cardVideo.play().catch(() => {});
+
+        if (showOptionsImmediately) {
+          revealOptions();
+        }
+      } else {
+        cardVideo.pause();
+        cardVideo.onended = null;
+        cardVideo.style.display = "none";
+        cardVideo.removeAttribute("src");
+
+        cardImg.style.display = "block";
+        loadImageWithFallback(cardImg, profile.mediaSrc, profile.fallbacks || []);
+
+        if (showOptionsImmediately) {
+          revealOptions();
+        } else {
+          // Wait for the GIF to play solo, then smoothly reveal the options
+          controlsTimer = setTimeout(revealOptions, GIF_PLAY_DURATION_MS);
+        }
+      }
+
+      reveal.style.display = "flex";
+      requestAnimationFrame(() => reveal.classList.add("show"));
+    }
+
+    async function runSequence(profile) {
+      const currentRun = ++runId;
+      clearTimeout(controlsTimer);
+      activeProfile = profile;
+
+      const handle = getHandle(profile.name);
+      const safeName = escapeHtml(profile.name);
+      const safeCity = escapeHtml(profile.city);
+      const citySlug = escapeHtml(profile.city.toLowerCase());
+      const safeTeam = profile.team ? escapeHtml(profile.team) : "Open Terminal Builder";
+
+      termTitle.textContent = `${handle}@${citySlug}-node — open-terminal-s1`;
+      cardVideo.pause();
+      reveal.classList.remove("show", "controls-visible");
+      reveal.style.display = "none";
+      terminal.style.display = "block";
+      terminal.style.opacity = "1";
+      terminal.style.transform = "scale(1)";
+      output.innerHTML = "";
+
+      await sleep(450);
+      if (currentRun !== runId) return;
+
+      // 1. Type SSH command
+      const cmdLine = document.createElement("div");
+      cmdLine.innerHTML = `<span class="prompt">${handle}@${citySlug}</span>:<span class="dim">~</span>$ <span id="typed"></span><span class="cursor" id="cur"></span>`;
+      output.appendChild(cmdLine);
+
+      const cmd = `ssh ${handle}@openterminal.eleccio.in --city ${profile.city.toLowerCase()} --pass ${profile.passId.toUpperCase()}`;
+      const typed = document.getElementById("typed");
+      for (const ch of cmd) {
+        if (currentRun !== runId) return;
+        typed.textContent += ch;
+        await sleep(24 + Math.random() * 20);
+      }
+      document.getElementById("cur")?.remove();
+      await sleep(240);
+      if (currentRun !== runId) return;
+
+      // 2. Boot logs
+      const lines = [
+        `<span class="tag">[AUTH]</span> Verifying builder credentials... <span class="ok">[OK]</span>`,
+        `<span class="tag">[USER]</span> <span class="accent">${safeName}</span> <span class="dim">|</span> Squad: <span class="accent">${safeTeam}</span>`,
+        `<span class="tag">[ROLE]</span> Hackathon Builder <span class="dim">|</span> Clearance: <span class="ok">ALL ACCESS</span>`,
+        `<span class="tag">[NODE]</span> Target Venue: <span class="accent">Microsoft Office, ${safeCity}</span> (Season 1 · 2027)`,
+        `<span class="tag">[SYNC]</span> Partners: Azure, Gnani.ai, Serverpod, Future AGI, Neo4j, SerpApi, ElevenLabs, n8n`
+      ];
+
+      for (const html of lines) {
+        if (currentRun !== runId) return;
+        const div = document.createElement("div");
+        div.innerHTML = html;
+        output.appendChild(div);
+        await sleep(310);
+      }
+
+      // 3. Progress bar
+      const barDiv = document.createElement("div");
+      output.appendChild(barDiv);
+      const total = 22;
+      for (let i = 0; i <= total; i++) {
+        if (currentRun !== runId) return;
+        const pct = Math.round((i / total) * 100);
+        barDiv.innerHTML = `<span class="tag">[BOOT]</span> <span class="ok">[${"█".repeat(i)}${"░".repeat(total - i)}]</span> ${pct}%`;
+        await sleep(36);
+      }
+
+      await sleep(220);
+      if (currentRun !== runId) return;
+
+      const finalLine = document.createElement("div");
+      finalLine.innerHTML = `<span class="ok">&gt; ACCESS GRANTED. Rendering Obsidian ID Card...</span>`;
+      output.appendChild(finalLine);
+
+      await sleep(650);
+      if (currentRun !== runId) return;
+
+      // 4. Transition to ONLY the ID Card GIF
+      terminal.style.opacity = "0";
+      terminal.style.transform = "scale(0.96)";
+      await sleep(500);
+      if (currentRun !== runId) return;
+
+      showCardStage(profile, false);
+    }
+
+    // Event Listeners
+    skipBtn.addEventListener("click", () => {
+      runId++;
+      showCardStage(activeProfile, true);
+    });
+
+    replayBtn.addEventListener("click", () => runSequence(activeProfile));
+
+    openModalBtn.addEventListener("click", () => modalBackdrop.classList.add("open"));
+    closeModalBtn.addEventListener("click", () => modalBackdrop.classList.remove("open"));
+    modalBackdrop.addEventListener("click", (e) => {
+      if (e.target === modalBackdrop) modalBackdrop.classList.remove("open");
+    });
+
+    customFile.addEventListener("change", (e) => {
+      const f = e.target.files[0];
+      if (f) fileLabel.textContent = `✅ Loaded: ${f.name}`;
+    });
+
+    customForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const file = customFile.files[0];
+      if (!file) return;
+
+      const customProfile = {
+        name: document.getElementById("cName").value.trim(),
+        passId: document.getElementById("cPass").value.trim(),
+        city: document.getElementById("cCity").value,
+        team: document.getElementById("cTeam").value.trim(),
+        mediaSrc: URL.createObjectURL(file),
+        fallbacks: [],
+        mimeType: file.type,
+        isCustom: true
+      };
+
+      modalBackdrop.classList.remove("open");
+      runSequence(customProfile);
+    });
+
+    resetDefaultBtn.addEventListener("click", () => {
+      document.body.classList.remove("clean-mode");
+      runSequence({ ...DEFAULT_PROFILE });
+    });
+
+    function toggleCleanMode() {
+      const isClean = document.body.classList.toggle("clean-mode");
+      if (isClean) {
+        showToast("Clean Recording Mode ON — Press R to replay, H to exit");
+      } else {
+        reveal.classList.add("controls-visible");
+      }
+    }
+
+    cleanModeBtn.addEventListener("click", toggleCleanMode);
+
+    window.addEventListener("keydown", (e) => {
+      if (modalBackdrop.classList.contains("open")) {
+        if (e.key === "Escape") modalBackdrop.classList.remove("open");
+        return;
+      }
+      if (e.key === "r" || e.key === "R") runSequence(activeProfile);
+      if (e.key === "h" || e.key === "H") toggleCleanMode();
+    });
+
+    // Boot Joswin's card automatically on page load
+    window.addEventListener("DOMContentLoaded", () => runSequence(DEFAULT_PROFILE));
+  </script>
+</body>
+</html>
